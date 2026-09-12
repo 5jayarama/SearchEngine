@@ -1,0 +1,42 @@
+[
+  {
+    "doc_id": "doc1",
+    "text": "Cats are independent animals that spend most of their day sleeping, often between twelve and sixteen hours. Domestic cats descended from wildcats in the Near East roughly ten thousand years ago, drawn to early farming settlements by the rodents that infested grain stores. Unlike dogs, cats were never selectively bred for obedience, which is part of why they retain so much of their ancestral hunting behavior even as household pets. A cat's whiskers are also highly sensitive, helping it judge whether it can fit through a narrow gap before committing its whole body to the attempt."
+  },
+  {
+    "doc_id": "doc2",
+    "text": "Dogs are loyal companions bred over thousands of years for specific working tasks such as herding, hunting, guarding property, and pulling sleds across snow. Unlike cats, most dogs thrive on human attention and structured routines, and many breeds were shaped almost entirely around a single job description. A herding dog like a border collie reads subtle body language from a flock of sheep, while a scent hound like a bloodhound was bred to follow a trail for miles without losing focus. This selective breeding history explains why dog breeds vary so dramatically in temperament and energy level."
+  },
+  {
+    "doc_id": "doc3",
+    "text": "An inverted index maps each word in a collection of documents to the list of documents containing it, which is the core data structure behind almost every search engine in production today. Instead of scanning every document's text on every query, which would be far too slow at scale, the engine looks up a single term in the index and instantly retrieves the exact set of matching document identifiers. Building the index means tokenizing each document into individual words, normalizing them, and appending the document's identifier to that word's posting list, so lookups stay fast even as the corpus grows into the millions."
+  },
+  {
+    "doc_id": "doc4",
+    "text": "BM25 is a ranking function used by modern search engines to estimate how relevant a document is to a given query, improving substantially on the simpler TF-IDF scoring scheme it grew out of. It weighs how often a query term appears in a document, but saturates that effect so that a document repeating a word fifty times isn't unfairly favored over one that uses it meaningfully a handful of times. It also normalizes for document length, so a short, focused document isn't penalized for having fewer total words than a sprawling one. Elasticsearch and most other production search systems use BM25 as their default ranking algorithm."
+  },
+  {
+    "doc_id": "doc5",
+    "text": "Keycloak is an open source identity and access management tool that supports single sign-on, OAuth2, and OpenID Connect for securing web and mobile applications. It centralizes user authentication so that individual applications don't need to implement their own login systems, password storage, or session handling from scratch. Administrators can configure realms, roles, and client applications through an admin console, and Keycloak can federate identities from external providers like Google, GitHub, or an existing corporate LDAP directory. Because it's self-hosted, teams retain full control over their user data instead of depending on a third-party identity provider."
+  },
+  {
+    "doc_id": "doc6",
+    "text": "Cloud misconfigurations, such as publicly exposed storage buckets or overly permissive access policies, remain one of the most common causes of data breaches in modern cloud environments. A single S3 bucket left without proper access controls can expose customer records, internal documents, or credentials to anyone who stumbles across the URL. These incidents are rarely the result of a sophisticated attack; more often, a default setting was never changed, or a temporary permission granted for debugging was simply never revoked. Automated scanning tools that continuously audit cloud configurations against a security baseline have become a standard part of any serious cloud security posture."
+  },
+  {
+    "doc_id": "doc7",
+    "text": "Some dog breeds, like border collies and Australian shepherds, are extremely intelligent and were originally bred to herd sheep and cattle across large working farms. A well-trained herding dog can move a flock in a specific direction using nothing but its posture, eye contact, and controlled bursts of speed, a skill called 'eye' among shepherds. Because these breeds were selected for problem-solving and stamina rather than companionship, they tend to become bored and destructive in a typical home unless given demanding physical and mental exercise every day. Dog sports like agility and flyball were partly developed to give working breeds a legitimate outlet for that energy."
+  },
+  {
+    "doc_id": "doc8",
+    "text": "Elasticsearch and Apache Lucene both rely on inverted indexes and BM25-style scoring under the hood to power fast, full-text search across massive datasets. Lucene is the underlying Java library that actually implements indexing and search; Elasticsearch wraps it in a distributed, horizontally scalable service with a REST API, so a cluster of machines can index and query billions of documents without any single server becoming a bottleneck. Kibana is commonly paired with Elasticsearch to visualize search results and log data. Together, this stack became one of the most widely adopted ways to add search functionality to a production application without building the underlying engine from scratch."
+  },
+  {
+    "doc_id": "doc9",
+    "text": "Git is a distributed version control system that tracks changes to a codebase over time, allowing multiple developers to work on the same project without overwriting each other's work. Every developer has a full copy of the project's history, so most operations, like committing changes or browsing old versions, happen instantly on the local machine without needing a network connection. Branching in Git is lightweight, which encourages developers to isolate new features or experiments from the main codebase until they're ready to merge. Platforms like GitHub and GitLab build collaboration features, such as pull requests and code review, on top of Git's core version-tracking model."
+  },
+  {
+    "doc_id": "doc10",
+    "text": "Web accessibility means designing websites and applications so that people with disabilities, including visual, auditory, motor, and cognitive impairments, can perceive, navigate, and interact with them effectively. Simple choices, like ensuring sufficient color contrast, labeling form fields properly, and making every interactive element reachable by keyboard alone, benefit a much larger group of users than most teams initially expect, including people using screen readers or temporarily unable to use a mouse. The Web Content Accessibility Guidelines, commonly abbreviated WCAG, define specific success criteria at three conformance levels that many organizations are legally required to meet. Automated accessibility scanners catch a meaningful share of issues, but manual testing with real assistive technology is still necessary to catch problems automated tools miss entirely."
+  }
+]

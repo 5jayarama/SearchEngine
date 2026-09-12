@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Full-Text Search Engine</title>
+<style>
+  body { font-family: -apple-system, sans-serif; max-width: 760px; margin: 40px auto; padding: 0 20px; color: #1a1a1a; }
+  h1 { font-size: 1.4rem; margin-bottom: 4px; }
+  .sub { color: #666; margin-bottom: 24px; font-size: 1rem; }
+  input, textarea, button, select { font-size: 1rem; font-family: inherit; }
+  input[type=text], textarea { width: 100%; padding: 8px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 4px; }
+  button { padding: 8px 16px; border: none; background: #222; color: white; border-radius: 4px; cursor: pointer; }
+  button:hover { background: #444; }
+  select { padding: 6px 8px; border: 1px solid #ccc; border-radius: 4px; }
+  .row { display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
+  .result { border: 1px solid #eee; border-radius: 6px; padding: 12px; margin-top: 10px; cursor: pointer; }
+  .result:hover { border-color: #bbb; }
+  .result.no-match { opacity: 0.7; }
+  .doc-header { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 6px; }
+  .doc-id { font-weight: 600; }
+  .badge { color: #888; font-size: 1rem; }
+  .badge.zero { color: #a55; }
+  .snippet { margin-top: 6px; color: #333; }
+  .stats { color: #888; font-size: 1rem; margin-top: 4px; }
+  .full-text { margin-top: 10px; padding-top: 10px; border-top: 1px dashed #ddd; line-height: 1.5; }
+  mark { background: #fff3a3; padding: 0 2px; border-radius: 2px; }
+  mark.closest { background: #ffcf8f; color: #4a2e00; padding: 0 2px; border-radius: 2px; }
+  .loading-more { text-align: center; color: #888; font-size: 1rem; padding: 12px 0; }
+  .end-of-results { text-align: center; color: #888; font-size: 1rem; padding: 12px 0; font-style: italic; }
+  .fallback-notice { background: #fff8ec; border: 1px solid #ffe4b8; border-radius: 6px; padding: 10px 12px; margin-top: 8px; font-size: 1rem; color: #6b4d1a; }
+  section { margin-bottom: 32px; }
+  .search-wrap { position: relative; flex: 1; }
+  .history-dropdown { position: absolute; top: 100%; left: 0; right: 0; background: white; border: 1px solid #ccc; border-top: none; border-radius: 0 0 4px 4px; box-shadow: 0 4px 8px rgba(0,0,0,0.08); z-index: 10; max-height: 220px; overflow-y: auto; }
+  .history-item { display: flex; align-items: center; gap: 8px; padding: 8px 10px; cursor: pointer; font-size: 1rem; }
+  .history-item:hover { background: #f5f5f5; }
+  .history-item svg { flex-shrink: 0; opacity: 0.5; }
+</style>
+</head>
+<body>
+
+<h1>Full-Text Search Engine</h1>
+<div class="sub">Try: cats AND dogs · "inverted index" · dogs -cats · catz (typo)</div>
+
+<section>
+  <div class="row">
+    <div class="search-wrap">
+      <input type="text" id="searchBox" placeholder="Search" autocomplete="off">
+      <div id="historyDropdown" class="history-dropdown" style="display:none;"></div>
+    </div>
+    <button onclick="resetAndSearch()">Search</button>
+  </div>
+  <div class="row">
+    <label class="stats">Show:</label>
+    <select id="limitSelect" onchange="resetAndSearch()">
+      <option value="5">Top 5</option>
+      <option value="10">Top 10</option>
+      <option value="20">Top 20</option>
+      <option value="all">All</option>
+    </select>
+    <span class="stats">Sorted by relevance</span>
+  </div>
+  <div id="resultsHint" class="stats" style="display:none; margin-top:8px;">Click any result to see the full document. The matched (or closest matched) terms will be highlighted.</div>
+  <div id="results"></div>
+  <div id="loadingIndicator" class="loading-more" style="display:none;">Loading more...</div>
+</section>
+
+<section>
+  <h2 style="font-size:1.1rem;">Add a document</h2>
+  <textarea id="docText" rows="3" placeholder="Paste some text to index it..."></textarea>
+  <button onclick="addDoc()" style="margin-top:8px;">Add to index</button>
+  <div id="addStatus" class="stats"></div>
+
+  <div class="row" style="margin-top:16px;">
+    <input type="file" id="fileInput" accept=".docx,.pdf">
+    <button onclick="uploadFile()">Upload file</button>
+  </div>
+  <div class="stats">Accepts .docx and .pdf. Scanned PDFs (photos/images of a page) are not supported.</div>
+  <div id="uploadStatus" class="stats"></div>
+</section>
+
+<div id="globalStats" class="stats"></div>
+
+<script>
+let currentQuery = '';
+let currentLimitSetting = '5';
+let currentOffset = 0;
+let currentTotal = 0;
+let currentResultKind = 'matches';
+let currentAllowCorrection = true;
+let isLoading = false;
+let allResults = [];
+
+const SCROLL_BATCH_SIZE = 20;
+const HISTORY_KEY = 'fts_recent_searches';
+const HISTORY_MAX = 5;
+
+const CLOCK_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>';
+
+function escapeRegex(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function highlight(text, terms, cls) {
+  if (!terms || terms.length === 0) return text;
+  const pattern = terms.map(escapeRegex).join('|');
+  const re = new RegExp(`\\b(${pattern})\\b`, 'gi');
+  return text.replace(re, m => `<mark class="${cls}">${m}</mark>`);
+}
+
+// ---------- search history ----------
+
+function getRecentSearches() {
+  try {
+    return JSON.parse(localStorage.getItem(HISTORY_KEY)) || [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentSearch(query) {
+  if (!query) return;
+  let history = getRecentSearches().filter(q => q.toLowerCase() !== query.toLowerCase());
+  history.unshift(query);
+  history = history.slice(0, HISTORY_MAX);
+  localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+}
+
+function renderHistoryDropdown() {
+  const dropdown = document.getElementById('historyDropdown');
+  const typed = document.getElementById('searchBox').value.trim().toLowerCase();
+  const history = getRecentSearches();
+  const matches = typed
+    ? history.filter(q => q.toLowerCase().startsWith(typed) && q.toLowerCase() !== typed)
+    : history;
+
+  if (matches.length === 0) {
+    dropdown.style.display = 'none';
+    dropdown.innerHTML = '';
+    return;
+  }
+
+  dropdown.innerHTML = matches.map(q => `
+    <div class="history-item" onmousedown="selectHistoryItem('${q.replace(/'/g, "\\'")}')">
+      ${CLOCK_ICON}<span>${q}</span>
+    </div>
+  `).join('');
+  dropdown.style.display = 'block';
+}
+
+function selectHistoryItem(query) {
+  document.getElementById('searchBox').value = query;
+  document.getElementById('historyDropdown').style.display = 'none';
+  resetAndSearch();
+}
+
+document.getElementById('searchBox').addEventListener('focus', renderHistoryDropdown);
+document.getElementById('searchBox').addEventListener('input', renderHistoryDropdown);
+document.getElementById('searchBox').addEventListener('blur', () => {
+  // onmousedown above fires before blur, so this is safe
+  document.getElementById('historyDropdown').style.display = 'none';
+});
+
+// ---------- search / browse ----------
+
+function resetAndSearch() {
+  const q = document.getElementById('searchBox').value.trim();
+  document.getElementById('historyDropdown').style.display = 'none';
+  currentQuery = q;
+  currentLimitSetting = document.getElementById('limitSelect').value;
+  currentAllowCorrection = true;
+  currentOffset = 0;
+  currentTotal = 0;
+  allResults = [];
+  document.getElementById('results').innerHTML = '';
+  document.getElementById('loadingIndicator').style.display = 'none';
+  document.getElementById('resultsHint').style.display = 'none';
+  if (!q) return;
+  saveRecentSearch(q);
+  loadNextBatch();
+}
+
+function declineCorrection() {
+  // Re-run the exact same query, but with typo correction turned off,
+  // so it searches for literally what was typed.
+  currentAllowCorrection = false;
+  currentOffset = 0;
+  currentTotal = 0;
+  allResults = [];
+  document.getElementById('results').innerHTML = '';
+  loadNextBatch();
+}
+
+function acceptCorrection() {
+  // Results already reflect the corrected term - just dismiss the prompt.
+  const notice = document.getElementById('correctionNotice');
+  if (notice) notice.remove();
+}
+
+function pageSize() {
+  return currentLimitSetting === 'all' ? SCROLL_BATCH_SIZE : parseInt(currentLimitSetting, 10);
+}
+
+function renderResultCard(r, idx) {
+  const isMatch = r.total_matches > 0;
+  const counts = Object.entries(r.term_counts || {}).map(([t, c]) => `${t}: ${c}`).join(', ');
+  const badge = isMatch
+    ? `<span class="badge">score ${r.score} · ${r.total_matches} match${r.total_matches === 1 ? '' : 'es'} (${counts})</span>`
+    : (r.closest_word
+        ? `<span class="badge zero">score ${r.score} · closest term: "${r.closest_word}" (distance ${r.closest_distance})</span>`
+        : `<span class="badge zero">score ${r.score} · nothing similar found in this document</span>`);
+
+  const div = document.createElement('div');
+  div.className = `result ${isMatch ? '' : 'no-match'}`;
+  div.onclick = () => toggleFullText(idx);
+  div.innerHTML = `
+    <div class="doc-header">
+      <span class="doc-id">${r.doc_id}</span>
+      ${badge}
+    </div>
+    <div class="snippet">${r.snippet}</div>
+    <div class="full-text" id="full-${idx}" style="display:none;"></div>
+  `;
+  document.getElementById('results').appendChild(div);
+}
+
+function renderEndOfResultsNotice() {
+  const div = document.createElement('div');
+  div.className = 'end-of-results';
+  div.textContent = "You've reached the end of the index for this search.";
+  document.getElementById('results').appendChild(div);
+}
+
+async function loadNextBatch() {
+  if (isLoading) return;
+  if (currentLimitSetting !== 'all' && allResults.length > 0) return; // fixed page: one fetch only
+  if (currentTotal && currentOffset >= currentTotal) return; // nothing left to load
+
+  isLoading = true;
+  document.getElementById('loadingIndicator').style.display = 'block';
+
+  const res = await fetch(`/api/browse?q=${encodeURIComponent(currentQuery)}&limit=${pageSize()}&offset=${currentOffset}&correct=${currentAllowCorrection}`);
+  const data = await res.json();
+  isLoading = false;
+  document.getElementById('loadingIndicator').style.display = 'none';
+
+  if (data.error) {
+    document.getElementById('results').innerHTML = `<div class="stats">${data.error}</div>`;
+    return;
+  }
+
+  const isFirstBatch = allResults.length === 0;
+  currentResultKind = data.result_kind;
+
+  if (isFirstBatch) {
+    if (data.results.length > 0) {
+      document.getElementById('resultsHint').style.display = 'block';
+    }
+    if (data.corrected_terms && Object.keys(data.corrected_terms).length > 0) {
+      const parts = Object.entries(data.corrected_terms).map(([k, v]) => `"${k}" → ${v.join(', ')}`);
+      const notice = document.createElement('div');
+      notice.id = 'correctionNotice';
+      notice.className = 'stats';
+      notice.style.marginBottom = '4px';
+      notice.innerHTML = `Did you mean: ${parts.join('; ')}? `
+        + `<button style="padding:2px 10px;margin-left:6px;" onclick="acceptCorrection()">Yes</button>`
+        + `<button style="padding:2px 10px;margin-left:4px;" onclick="declineCorrection()">No</button>`;
+      document.getElementById('results').appendChild(notice);
+    }
+    if (data.result_kind === 'closest_fallback') {
+      const notice = document.createElement('div');
+      notice.className = 'fallback-notice';
+      notice.textContent = "Nothing matched this search exactly. Showing the closest matches in the index instead.";
+      document.getElementById('results').appendChild(notice);
+    }
+  }
+
+  currentTotal = data.total;
+  currentOffset += data.results.length;
+
+  data.results.forEach(r => {
+    allResults.push(r);
+    renderResultCard(r, allResults.length - 1);
+  });
+
+  if (currentOffset >= currentTotal && allResults.length > 0) {
+    renderEndOfResultsNotice();
+  }
+}
+
+function toggleFullText(i) {
+  const el = document.getElementById(`full-${i}`);
+  if (!el) return;
+  if (el.style.display === 'block') {
+    el.style.display = 'none';
+    return;
+  }
+  const r = allResults[i];
+  const cls = r.total_matches > 0 ? '' : 'closest';
+  el.innerHTML = highlight(r.text, r.highlight_terms, cls);
+  el.style.display = 'block';
+}
+
+window.addEventListener('scroll', () => {
+  if (currentLimitSetting !== 'all') return;
+  const nearBottom = window.innerHeight + window.scrollY >= document.body.offsetHeight - 300;
+  if (nearBottom) loadNextBatch();
+});
+
+async function addDoc() {
+  const text = document.getElementById('docText').value.trim();
+  const statusDiv = document.getElementById('addStatus');
+  if (!text) return;
+  const res = await fetch('/api/documents', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text })
+  });
+  const data = await res.json();
+  if (res.ok) {
+    statusDiv.textContent = `Indexed as ${data.doc_id}. Total docs: ${data.stats.documents}`;
+    document.getElementById('docText').value = '';
+    loadStats();
+  } else {
+    statusDiv.textContent = data.error || 'Failed to add document';
+  }
+}
+
+async function uploadFile() {
+  const input = document.getElementById('fileInput');
+  const statusDiv = document.getElementById('uploadStatus');
+  const file = input.files[0];
+  if (!file) {
+    statusDiv.textContent = 'Choose a .docx or .pdf file first.';
+    return;
+  }
+
+  const formData = new FormData();
+  formData.append('file', file);
+
+  statusDiv.textContent = 'Uploading and extracting text...';
+  const res = await fetch('/api/documents/upload', { method: 'POST', body: formData });
+  const data = await res.json();
+
+  if (res.ok) {
+    statusDiv.textContent = `Indexed "${data.filename}" as ${data.doc_id}. Total docs: ${data.stats.documents}`;
+    input.value = '';
+    loadStats();
+  } else {
+    statusDiv.textContent = data.error || 'Failed to upload file';
+  }
+}
+
+async function loadStats() {
+  const res = await fetch('/api/stats');
+  const s = await res.json();
+  document.getElementById('globalStats').textContent =
+    `${s.documents} documents indexed · vocabulary size ${s.vocabulary_size} · avg doc length ${s.avg_doc_length} words`;
+}
+
+document.getElementById('searchBox').addEventListener('keydown', e => {
+  if (e.key === 'Enter') resetAndSearch();
+});
+
+loadStats();
+</script>
+
+</body>
+</html>
