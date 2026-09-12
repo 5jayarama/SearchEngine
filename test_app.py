@@ -34,11 +34,18 @@ def _make_blank_pdf_bytes() -> bytes:
 
 @pytest.fixture
 def client():
-    # Fresh index per test so tests don't leak state into each other.
-    app_module.index = app_module.InvertedIndex()
+    # Give this test client a fixed, pre-registered session id pointing
+    # at a totally empty InvertedIndex - this bypasses the normal
+    # sample-corpus auto-seeding that a real new visitor would get, so
+    # existing tests can assert exact document counts without the 10
+    # sample docs mixed in.
     app_module.app.config["TESTING"] = True
     with app_module.app.test_client() as client:
+        with client.session_transaction() as sess:
+            sess["user_id"] = "test-user"
+        app_module.user_indexes["test-user"] = app_module.InvertedIndex()
         yield client
+    app_module.user_indexes.pop("test-user", None)
 
 
 def test_add_document_returns_doc_id_and_stats(client):
@@ -326,3 +333,114 @@ def test_upload_duplicate_doc_id_returns_409(client):
         content_type="multipart/form-data",
     )
     assert resp.status_code == 409
+
+
+# ---------- per-visitor session isolation ----------
+
+def test_two_clients_get_independent_indexes():
+    # Two separate test clients simulate two separate visitors - each
+    # gets its own cookie on first request, so they should never see
+    # each other's documents.
+    client_a = app_module.app.test_client()
+    client_b = app_module.app.test_client()
+
+    client_a.post("/api/documents", json={"text": "secret document from client A", "doc_id": "a-doc"})
+
+    resp_a = client_a.get("/api/search?q=secret")
+    resp_b = client_b.get("/api/search?q=secret")
+
+    assert resp_a.get_json()["count"] == 1
+    assert resp_b.get_json()["count"] == 0
+
+
+def test_new_visitor_session_starts_seeded_with_sample_corpus():
+    # A brand new client (no pre-registered empty index, unlike the
+    # `client` fixture) should get the real onboarding experience: the
+    # sample corpus, not an empty index.
+    fresh_client = app_module.app.test_client()
+    resp = fresh_client.get("/api/stats")
+    assert resp.get_json()["documents"] == len(app_module.SAMPLE_DOCS)
+
+
+def test_same_client_reuses_its_own_index_across_requests():
+    # The session cookie should persist across requests from the same
+    # client, so a document added in one request is still there later -
+    # this is what actually makes "add a document, then search for it"
+    # work at all for a real visitor.
+    client = app_module.app.test_client()
+    client.post("/api/documents", json={"text": "persistent test document", "doc_id": "p1"})
+    resp = client.get("/api/search?q=persistent")
+    assert resp.get_json()["count"] == 1
+
+
+def test_deleting_a_document_only_affects_the_deleting_clients_index():
+    client_a = app_module.app.test_client()
+    client_b = app_module.app.test_client()
+
+    client_a.post("/api/documents", json={"text": "shared-named doc", "doc_id": "shared-id"})
+    client_b.post("/api/documents", json={"text": "different content entirely", "doc_id": "shared-id-b"})
+
+    client_a.delete("/api/documents/shared-id")
+
+    stats_a = client_a.get("/api/stats").get_json()
+    stats_b = client_b.get("/api/stats").get_json()
+
+    # client A's delete shouldn't touch client B's document count at all
+    assert stats_b["documents"] == len(app_module.SAMPLE_DOCS) + 1
+
+
+# ---------- idle session timeout ----------
+
+def test_reload_within_timeout_keeps_the_session(client):
+    # A "reload" is just another request with the same cookie - as long
+    # as it's within the idle window, nothing should be evicted.
+    client.post("/api/documents", json={"text": "still here after reload", "doc_id": "keep-me"})
+    resp = client.get("/api/search?q=reload")
+    assert resp.get_json()["count"] == 1
+
+
+def test_idle_session_gets_evicted_and_resets_on_next_request():
+    fresh_client = app_module.app.test_client()
+    fresh_client.post("/api/documents", json={"text": "will be evicted", "doc_id": "temp-doc"})
+
+    # find this client's session id so we can force it to look idle,
+    # without waiting 30 real minutes
+    with fresh_client.session_transaction() as sess:
+        user_id = sess["user_id"]
+    assert user_id in app_module.user_indexes
+
+    app_module.session_last_active[user_id] = 0  # far in the past
+    app_module._evict_idle_sessions()
+
+    assert user_id not in app_module.user_indexes
+    assert user_id not in app_module.session_last_active
+
+    # next request with the same cookie should start fresh, not error,
+    # and not remember the evicted document
+    resp = fresh_client.get("/api/search?q=evicted")
+    assert resp.get_json()["count"] == 0
+    stats = fresh_client.get("/api/stats").get_json()
+    assert stats["documents"] == len(app_module.SAMPLE_DOCS)
+
+
+def test_recently_active_session_survives_a_sweep_pass():
+    fresh_client = app_module.app.test_client()
+    fresh_client.post("/api/documents", json={"text": "should survive", "doc_id": "survivor"})
+
+    with fresh_client.session_transaction() as sess:
+        user_id = sess["user_id"]
+
+    app_module._evict_idle_sessions()  # a real sweep pass, no manual timestamp tampering
+
+    assert user_id in app_module.user_indexes
+    resp = fresh_client.get("/api/search?q=survive")
+    assert resp.get_json()["count"] == 1
+
+
+def test_evict_idle_sessions_does_not_touch_active_test_fixture_session(client):
+    # Guard against the sweep ever accidentally wiping the `client`
+    # fixture's own pre-registered "test-user" session out from under
+    # other tests, since get_current_index() just updated its timestamp.
+    client.get("/api/stats")
+    app_module._evict_idle_sessions()
+    assert "test-user" in app_module.user_indexes
