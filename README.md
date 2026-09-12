@@ -1,32 +1,17 @@
 # Full-Text Search Engine
 A search engine built from scratch. No libraries or dependancies.
 
+**HOSTED LIVE: renderlinkhere**
 
+## How to run this program locally
 
-<strong>Explanation</strong><br>
-The program ranks by number of matches, then by distance after all documents with 
-matched terms are exhausted. Score is the tiebreaker if the number of matched terms or 
-the distance is equal between documents. <br>
-<strong>How score works:</strong> This program uses a BM25 relevance score. In short, it
-first checks how often the search terms appear, and then divides it by the length of the 
-document. Its a simple search algorithm to prioritize documents that center around the 
-searched term, or in other words to search for the most <em>relevant</em> document. When 
-nothing matches exactly, score instead comes from the nearest similar word found in that 
-document. <br>
-<strong>How distance works:</strong> Distance, again, is very simple: it is the number 
-of characters differing from the searched term. For instance, catz has a distance of 1, 
-because one character is different. But so does rats, which is much less likely to be a 
-typo. Anything with a distance above 1 usually means the words aren't really alike, it's 
-just the closest term available. <br>
-<strong>How autocorrect works:</strong> If there are no exact matches in the documents, 
-the system will autocorrect by up to one distance to the closest matching term. 
+Requires Python 3.10+.
 
-## How to run this program locally:
-
-1. git clone <http link>
-2. pip install -r requirements.txt
-3. python app.py
-4. Open http://localhost:5000/ on any browser. It will load with 10 sample documents.
+1. `git clone https://github.com/5jayarama/SearchEngine.git`
+2. `cd SearchEngine`
+3. `pip install -r requirements.txt` (use `pip3` if `pip` isn't found)
+4. `python app.py` (use `python3` if `python` isn't found)
+5. Open http://localhost:5000/ in any browser. It will load with 10 sample documents already indexed.
 
 ## How the results ranking works
 

@@ -32,6 +32,13 @@ def load_sample_corpus() -> None:
         index.add_document(doc["doc_id"], doc["text"])
 
 
+# Called at import time, not just under `if __name__ == "__main__"`, since
+# a production WSGI server (gunicorn) imports this module rather than
+# executing it directly - the __main__ block below never runs in that
+# case, so the sample corpus would silently never get loaded otherwise.
+load_sample_corpus()
+
+
 @app.route("/")
 def home():
     return send_from_directory(app.static_folder, "index.html")
@@ -161,7 +168,6 @@ def stats():
 
 
 if __name__ == "__main__":
-    load_sample_corpus()
     # threaded=True lets Flask's dev server handle concurrent requests,
     # which is what actually exercises the InvertedIndex's internal lock.
     app.run(debug=True, port=5000, threaded=True)
