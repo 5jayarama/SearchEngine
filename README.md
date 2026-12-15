@@ -25,38 +25,18 @@ The program ranks by number of matches, then by distance after all documents wit
 
 ## How the program works
 
-- `search_engine.py:` the actual search engine.
-- `file_extract.py:` pulls plain text out of uploaded `.docx`/`.pdf`
-  files (`python-docx`, `pypdf`) so they can be indexed the same way as
-  pasted text. Scanned PDFs (image-only, no real text layer) are
-  rejected with a clear error rather than silently indexing nothing.
-- `app.py:` Flask routes: add a document (text or file upload), delete
-  one, search, browse, get stats
-- `static/index.html:` minimal UI to search, add documents, and upload
-  files live. Recent searches (last 5) are remembered in the browser's
-  `localStorage` and shown as suggestions in the search box
-
-## Query syntax
-
-| Query | Meaning |
-|---|---|
-| `cats sleeping` | Ranked search - any matching term, sorted by relevance |
-| `cats AND dogs` | Both terms must be present |
-| `cats OR fish` | Either term |
-| `cats NOT dogs` / `cats -dogs` | Excludes documents containing "dogs" |
-| `"machine learning"` | Exact phrase, word order and stop words included |
-| `catz` (typo) | Falls back to the closest detected term ("cats") automatically |
-
-## API
-
-```
-POST /api/documents           {"text": "...", "doc_id": "optional"}
-POST /api/documents/upload    multipart/form-data: file=<.docx or .pdf>, doc_id=optional
-DELETE /api/documents/<id>
-GET  /api/search?q=...&limit=10               -> {results, mode, corrected_terms} (filters non-matches out)
-GET  /api/browse?q=...&limit=5&offset=0       -> {results, result_kind, total, has_more, corrected_terms}
-GET  /api/stats
-```
+**How the files are read**
+extract_text(): Basically, this function will turn each doc or pdf into a string. One long string. 
+**Tokenizer**
+"The state of the art: cats chase mice, 3 times a day!" -> {state:1, art:1, cats:1, chase:1, mice:1, 3:1, times:1, day:1} 
+The program lowercases the string, and then uses the regex [a-z0-9]+ to remove all punctuation, then breaks the string by spaces, then removes filler words like “a”, “the”, etc.
+**Indexing**
+index["cats"].add("upload-123")
+index["mice"].add("upload-123")
+The program maps each real word to each document. Now the search will be super efficient. 
+**Scoring**
+The score is calculated with BM25 scoring. An algorithm I found online. Long documents shouldn’t be put forth just because they have more words. 
+Why tokenizing matters: "Cats", "cats," and "CATS!" all become cats. So the score is more accurate. 
 
 ## Limitations (known, not accidental)
 
@@ -64,32 +44,15 @@ GET  /api/stats
   left to right (`(cats AND dogs) OR birds`), not with OR/AND precedence
   like a programming language. A real query planner would build an
   actual expression tree; this doesn't, to keep the parser simple.
-- **Fuzzy matching is a linear scan** over the vocabulary (`_fuzzy_matches`).
-  Fine at hundreds or thousands of terms.
+- **No Miscellaneous Words** words like "and", "a", "the", "that" are
+  not searchable. They were removed on tokenize to make the program
+  more efficient at searching.
 - **No persistence.** Everything lives in memory and resets on restart
-- **One lock for the whole index.** Simple and correct, but every write
-  blocks every read. A production system would use finer-grained locking
-  or push this to a database that already handles concurrency.
 - **`/api/browse` returning every document doesn't scale to a real
   corpus.** It's fine for tens or hundreds of documents (the UI use
   case here); at web scale you'd never return the full corpus for every
   query. This is a demo/browsing convenience, not how production search
   results pages work.
-- **Scanned PDFs are not supported** A scanned PDF is
-  really just an image of a page — there's no text embedded in the
-  file for `pypdf` (or anything short of OCR) to pull out. Uploading
-  one returns a clear 422 error rather than silently indexing an empty
-  document. Supporting these would mean adding OCR (e.g. Tesseract),
-  which is too heavy and slow for this project. If needed, the user can 
-  use any modern day pdf text extractor.
+- **Scanned PDFs are not supported** A scanned PDF is just an image of
+  a page. This program only supports text pdfs and docs
 
-## Tests
-```
-pytest -v
-```
-114 tests across four files at time of writing:
-
-- `test_search_engine.py`
-- `test_advanced_search.py`
-- `test_file_extract.py`
-- `test_app.py`
