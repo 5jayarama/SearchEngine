@@ -26,14 +26,17 @@ The program ranks by number of matches, then by distance after all documents wit
 ## How the program works
 
 **How the files are read**
-extract_text(): Basically, this function will turn each doc or pdf into a string. One long string. 
+extract_text(): Basically, this function will turn each doc or pdf into a string. One long string.
+
 **Tokenizer**
 "The state of the art: cats chase mice, 3 times a day!" -> {state:1, art:1, cats:1, chase:1, mice:1, 3:1, times:1, day:1} 
 The program lowercases the string, and then uses the regex [a-z0-9]+ to remove all punctuation, then breaks the string by spaces, then removes filler words like “a”, “the”, etc.
+
 **Indexing**
 index["cats"].add("upload-123")
 index["mice"].add("upload-123")
 The program maps each real word to each document. Now the search will be super efficient. 
+
 **Scoring**
 The score is calculated with BM25 scoring. An algorithm I found online. Long documents shouldn’t be put forth just because they have more words. 
 Why tokenizing matters: "Cats", "cats," and "CATS!" all become cats. So the score is more accurate. 
