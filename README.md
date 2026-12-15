@@ -1,5 +1,5 @@
 # Full-Text Search Engine
-A search engine built from scratch. No libraries or dependancies.
+A search engine that finds words in documents.
 
 **HOSTED LIVE: https://adarshjayaram.pythonanywhere.com/**
 
