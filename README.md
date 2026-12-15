@@ -26,6 +26,7 @@ The program ranks by number of matches, then by distance after all documents wit
 ## How the program works
 
 **How the files are read**
+
 extract_text(): Basically, this function will turn each doc or pdf into a string. One long string.
 
 **Tokenizer**
